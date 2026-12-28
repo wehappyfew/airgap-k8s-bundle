@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# airgap-k8s-bundle v1 installer — single-node k3s + local registry + ArgoCD
-# (slim) reconciling a demo FastAPI app from a local git repo.
+# airgap-k8s-bundle v2 installer — single-node k3s + local registry + ArgoCD
+# (slim) + Vault (raft/Shamir) + Prometheus/Grafana + Kyverno cosign admission,
+# reconciling a demo FastAPI app from a local git repo.
 #
 # Two phases:
 #   1. STAGE (needs internet, skipped for artifacts already present):
@@ -16,6 +17,12 @@ set -euo pipefail
 
 K3S_VERSION="${K3S_VERSION:-v1.37.4+k3s1}"
 ARGOCD_VERSION="${ARGOCD_VERSION:-v3.6.7}"
+VAULT_IMAGE="${VAULT_IMAGE:-hashicorp/vault:1.19.0}"
+PROM_IMAGE="${PROM_IMAGE:-prom/prometheus:v3.2.1}"
+GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:11.5.2}"
+KYVERNO_VERSION="${KYVERNO_VERSION:-v1.14.2}"
+COSIGN_VERSION="${COSIGN_VERSION:-v2.4.3}"
+SYFT_VERSION="${SYFT_VERSION:-v1.19.0}"
 REGISTRY_IMAGE="${REGISTRY_IMAGE:-registry:2}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ART="$ROOT/artifacts"
@@ -36,11 +43,23 @@ stage k3s-airgap-images-arm64.tar.zst \
 stage k3s-install.sh "https://get.k3s.io"
 stage argocd-install.yaml \
   "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
+stage kyverno-install.yaml \
+  "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/install.yaml"
+stage cosign \
+  "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-arm64"
+if [ ! -x "$ART/syft" ]; then
+  curl -fsSL "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_arm64.tar.gz" \
+    | tar xz -C "$ART" syft
+fi
+chmod +x "$ART/cosign" "$ART/syft"
 chmod +x "$ART/k3s-arm64" "$ART/k3s-install.sh"
 
 # Local registry image + demo app image (built on-device, arm64 native).
-docker image inspect "$REGISTRY_IMAGE" >/dev/null 2>&1 || docker pull "$REGISTRY_IMAGE"
-log "registry image arch: $(docker image inspect -f '{{.Architecture}}' "$REGISTRY_IMAGE")"
+for img in "$REGISTRY_IMAGE" "$VAULT_IMAGE" "$PROM_IMAGE" "$GRAFANA_IMAGE" \
+           "reg.kyverno.io/kyverno/kyverno:${KYVERNO_VERSION}"; do
+  docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null
+  log "image $img arch: $(docker image inspect -f '{{.Architecture}}' "$img")"
+done
 
 # ---------- Phase 2: offline install ----------
 # containerd mirror for the local registry (plain HTTP on loopback).
@@ -80,8 +99,8 @@ for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break;
 log "registry up: $(curl -s http://127.0.0.1:5000/v2/_catalog)"
 
 # Demo app image -> local registry.
-docker build -q -t 127.0.0.1:5000/demo-app:v1 "$ROOT/demo-app" >/dev/null
-docker push -q 127.0.0.1:5000/demo-app:v1 >/dev/null
+docker build -q -t 127.0.0.1:5000/demo-app:v2 "$ROOT/demo-app" >/dev/null
+docker push -q 127.0.0.1:5000/demo-app:v2 >/dev/null
 log "demo-app image pushed to local registry"
 
 # ArgoCD (slim: no dex / notifications / applicationset on an 8GB edge node).
@@ -111,11 +130,30 @@ if [ ! -d "$GITOPS_BARE" ]; then
   git -C "$tmp" -c user.email=airgap@local -c user.name=airgap commit -qm "demo-app manifests"
   git clone -q --bare "$tmp" "$GITOPS_BARE"; rm -rf "$tmp"
   touch "$GITOPS_BARE/git-daemon-export-ok"
+else
+  tmp="$(mktemp -d)"; git clone -q "$GITOPS_BARE" "$tmp/repo"
+  cp -r "$ROOT/gitops/." "$tmp/repo/"
+  git -C "$tmp/repo" add -A
+  git -C "$tmp/repo" -c user.email=airgap@local -c user.name=airgap \
+    commit -qm "sync demo-app manifests" >/dev/null 2>&1 || true
+  git -C "$tmp/repo" push -q origin main; rm -rf "$tmp"
 fi
-if ! pgrep -f "git daemon.*9418" >/dev/null; then
-  git daemon --reuseaddr --export-all --port=9418 \
-    --base-path="$(dirname "$GITOPS_BARE")" --detach
-fi
+# git daemon as a systemd unit (survives reboot).
+sudo tee /etc/systemd/system/airgap-git-daemon.service >/dev/null <<EOF2
+[Unit]
+Description=Airgap GitOps git daemon (local bare repo for ArgoCD)
+After=network.target
+[Service]
+Type=simple
+User=$(id -un)
+ExecStart=/usr/lib/git-core/git-daemon --reuseaddr --export-all --port=9418 --base-path=$(dirname "$GITOPS_BARE") --verbose
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+EOF2
+sudo systemctl daemon-reload
+sudo systemctl enable --now airgap-git-daemon >/dev/null 2>&1 || sudo systemctl restart airgap-git-daemon
 NODE_IP="$(hostname -I | awk '{print $1}')"
 log "gitops repo: git://${NODE_IP}:9418/$(basename "$GITOPS_BARE")"
 
@@ -138,6 +176,60 @@ spec:
   syncPolicy:
     automated: {prune: true, selfHeal: true}
 EOF
+
+
+# ---------- v2: Vault + monitoring ----------
+log "applying Vault + monitoring manifests"
+kubectl apply -f "$ROOT/k8s/vault.yaml" >/dev/null
+kubectl apply -f "$ROOT/k8s/monitoring.yaml" >/dev/null
+kubectl -n vault rollout status deploy/vault --timeout=300s
+kubectl -n monitoring rollout status deploy/prometheus --timeout=300s
+kubectl -n monitoring rollout status deploy/grafana --timeout=300s
+"$ROOT/scripts/vault-bootstrap.sh"
+
+# ---------- v2: supply chain (cosign + SBOM + Kyverno) ----------
+sudo mkdir -p /root/.airgap-cosign; sudo chmod 700 /root/.airgap-cosign
+if ! sudo test -f /root/.airgap-cosign/cosign.key; then
+  tmp="$(mktemp -d)"; (cd "$tmp" && COSIGN_PASSWORD="" "$ART/cosign" generate-key-pair >/dev/null 2>&1)
+  sudo install -m 600 "$tmp/cosign.key" /root/.airgap-cosign/cosign.key
+  sudo install -m 644 "$tmp/cosign.pub" /root/.airgap-cosign/cosign.pub
+  cp "$tmp/cosign.pub" "$ROOT/policies/cosign.pub"; rm -rf "$tmp"
+  log "cosign keypair generated (private key root-only, public key in policies/)"
+fi
+DEMO_DIGEST="$(docker image inspect -f '{{index .RepoDigests 0}}' 127.0.0.1:5000/demo-app:v2)"
+sudo env COSIGN_PASSWORD="" "$ART/cosign" sign --key /root/.airgap-cosign/cosign.key \
+  --allow-insecure-registry --tlog-upload=false --yes "$DEMO_DIGEST" >/dev/null 2>&1
+"$ART/syft" docker:127.0.0.1:5000/demo-app:v2 \
+  -o spdx-json="$ROOT/bundle/demo-app.sbom.spdx.json" -q
+sudo env COSIGN_PASSWORD="" "$ART/cosign" attest --key /root/.airgap-cosign/cosign.key \
+  --allow-insecure-registry --tlog-upload=false --yes \
+  --type spdxjson --predicate "$ROOT/bundle/demo-app.sbom.spdx.json" "$DEMO_DIGEST" >/dev/null 2>&1
+log "demo-app signed + SBOM attested: $DEMO_DIGEST"
+# Digest-pin the GitOps manifest (Kyverno autogen requires digest for Deployments).
+sed -i "s|image: 127.0.0.1:5000/demo-app:v2.*|image: 127.0.0.1:5000/demo-app:v2@${DEMO_DIGEST##*@}|" \
+  "$ROOT/gitops/demo-app.yaml"
+tmp="$(mktemp -d)"; git clone -q "$GITOPS_BARE" "$tmp/repo"
+cp -r "$ROOT/gitops/." "$tmp/repo/"; git -C "$tmp/repo" add -A
+git -C "$tmp/repo" -c user.email=airgap@local -c user.name=airgap \
+  commit -qm "demo-app digest-pinned" >/dev/null 2>&1 || true
+git -C "$tmp/repo" push -q origin main; rm -rf "$tmp"
+
+log "installing Kyverno (admission controller only)"
+kubectl apply --server-side --force-conflicts -f "$ART/kyverno-install.yaml" >/dev/null
+kubectl -n kyverno delete deploy kyverno-background-controller \
+  kyverno-cleanup-controller kyverno-reports-controller --ignore-not-found >/dev/null
+# hostNetwork: admission must reach the loopback registry to fetch signatures.
+kubectl -n kyverno patch deploy kyverno-admission-controller --type=strategic \
+  -p '{"spec":{"strategy":{"type":"Recreate"},"template":{"spec":{"hostNetwork":true,"dnsPolicy":"ClusterFirstWithHostNet"}}}}' >/dev/null
+args="$(kubectl -n kyverno get deploy kyverno-admission-controller -o json \
+  | jq -c '.spec.template.spec.containers[0].args | map(if test("allowInsecureRegistry") then "--allowInsecureRegistry=true" else . end)')"
+kubectl -n kyverno patch deploy kyverno-admission-controller --type=json \
+  -p "[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/args\",\"value\":$args}]" >/dev/null
+kubectl -n kyverno set resources deploy kyverno-admission-controller \
+  --requests=cpu=100m,memory=128Mi --limits=cpu=500m,memory=384Mi >/dev/null
+kubectl -n kyverno rollout status deploy/kyverno-admission-controller --timeout=300s
+kubectl apply -f "$ROOT/policies/require-signed-images.yaml" >/dev/null
+log "Kyverno require-signed-images policy Enforce (local registry images)"
 
 log "waiting for ArgoCD sync..."
 for i in $(seq 1 90); do
