@@ -80,7 +80,7 @@ Prerequisites on the fresh image: docker, git, sudo for the install user
    full output.
 5. **Verify.**
    ```bash
-   ./scripts/verify.sh   # must be 13/13 PASS, exit 0
+   ./scripts/verify.sh   # must be 16/16 PASS, exit 0
    ```
 6. **Airplane-mode checks** (network still off):
    - demo app `/healthz` and `/secret-status` answer;
@@ -93,7 +93,7 @@ Prerequisites on the fresh image: docker, git, sudo for the install user
    - k3s, registry, git daemon come up via systemd;
    - Vault is sealed (expected) — unseal per `docs/runbook.md` with the
      Shamir shares; demo app recovers its secret;
-   - `./scripts/verify.sh` passes 13/13 again.
+   - `./scripts/verify.sh` passes 16/16 again.
 8. **Record results** in this file: date, hardware, JetPack version,
    bundle sha256, install duration, every gap found (missing tool,
    download attempt, manual step) and its fix.
@@ -102,7 +102,7 @@ Prerequisites on the fresh image: docker, git, sudo for the install user
 
 Pass requires **all** of: signature+checksum verify (and tamper fails);
 install completes with networking disabled and zero download attempts;
-`verify.sh` 13/13 before and after reboot+unseal; unsigned image denied;
+`verify.sh` 16/16 before and after reboot+unseal; unsigned image denied;
 GitOps change reconciles offline. Anything else is a fail with a named
 gap — fix the bundle, rebuild, retest from a re-flashed card.
 
