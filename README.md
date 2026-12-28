@@ -4,8 +4,12 @@ An air-gapped Kubernetes deployment bundle: offline GitOps, signed images with
 SBOMs, Vault, and observability — installable in a customer environment with
 **zero internet**. Reference hardware: NVIDIA Jetson Orin Nano (arm64).
 
-> Status: work in progress. v1 (k3s + local registry + ArgoCD + demo app)
-> in development; supply-chain layer (cosign/Syft/Kyverno) next.
+> Status: **v1 verified on Jetson Orin Nano (2026-12-28)** — k3s v1.37.4+k3s1
+> installed offline from pre-staged artifacts (`INSTALL_K3S_SKIP_DOWNLOAD=true`),
+> local registry, ArgoCD v3.6.7 (slim) reconciling a demo FastAPI app from a
+> local git repo; `scripts/verify.sh` passes (node Ready, pods Running,
+> app Synced/Healthy, /healthz ok). v2 next: Vault, Prometheus/Grafana,
+> cosign/Syft/Kyverno admission, signed bundle build.
 
 ## Why
 
@@ -26,7 +30,7 @@ vendor internet access on site. This repo is a reproducible answer to
 
 ```
 bundle.tar.zst (signed, checksummed)
-  └─ install.sh ──► k3s (offline) ──► local registry (zot)
+  └─ install.sh ──► k3s (offline) ──► local registry (registry:2)
                          │                  ▲ images pushed from bundle
                          ├─► ArgoCD ◄── local git repo (in bundle)
                          ├─► Vault (raft) ──► demo app secrets
@@ -38,15 +42,18 @@ Single-node edge/customer-site profile by design. HA variant (3-node k3s,
 3-replica Vault raft) is documented in `docs/architecture.md`, not shipped
 in v1.
 
-## Quickstart (target flow)
+## Quickstart (v1, verified)
 
 ```bash
-sha256sum -c bundle.sha256
-cosign verify-blob --key cosign.pub bundle.tar.zst
-tar --zstd -xf bundle.tar.zst
-./scripts/install.sh    # no network required from here on
-./scripts/verify.sh     # pods Ready, unsigned image denied, demo app up
+./scripts/install.sh   # stages pinned artifacts if missing (online once),
+                       # then installs k3s offline from them; idempotent
+./scripts/verify.sh    # node Ready, pods Running, ArgoCD Synced/Healthy,
+                       # demo-app /healthz answers
 ```
+
+On a customer site the `artifacts/` directory ships inside the bundle, so the
+staging phase finds everything cached and never touches the network. Signed
+bundle packaging (`bundle.tar.zst` + checksums + cosign) is v2.
 
 ## Layout
 
