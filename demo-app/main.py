@@ -1,11 +1,14 @@
-import os, time, urllib.request, json
+import os, ssl, time, urllib.request, json
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 
 app = FastAPI(title="airgap-demo-app")
 START = time.time()
 REQUESTS = {"total": 0}
-VAULT_ADDR = os.environ.get("VAULT_ADDR", "http://vault.vault.svc.cluster.local:8200")
+VAULT_ADDR = os.environ.get("VAULT_ADDR", "https://vault.vault.svc.cluster.local:8200")
+VAULT_CACERT = os.environ.get("VAULT_CACERT", "")
+# Pin the site CA for Vault TLS; no plaintext fallback.
+VAULT_CTX = ssl.create_default_context(cafile=VAULT_CACERT) if VAULT_CACERT else None
 _secret_present = False
 
 @app.middleware("http")
@@ -29,10 +32,10 @@ def fetch_vault_secret():
             f"{VAULT_ADDR}/v1/auth/kubernetes/login",
             data=json.dumps({"role": "demo", "jwt": sa}).encode(),
             headers={"Content-Type": "application/json"})
-        token = json.load(urllib.request.urlopen(req, timeout=3))["auth"]["client_token"]
+        token = json.load(urllib.request.urlopen(req, timeout=3, context=VAULT_CTX))["auth"]["client_token"]
         req = urllib.request.Request(f"{VAULT_ADDR}/v1/secret/data/demo",
                                      headers={"X-Vault-Token": token})
-        data = json.load(urllib.request.urlopen(req, timeout=3))
+        data = json.load(urllib.request.urlopen(req, timeout=3, context=VAULT_CTX))
         _secret_present = bool(data["data"]["data"].get("message"))
     except Exception:
         _secret_present = False
