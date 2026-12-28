@@ -18,17 +18,32 @@ spec:
       labels: {app: demo-app}
     spec:
       serviceAccountName: demo-app
+      volumes:
+        # Created by install.sh from the site CA (scripts/gen-certs.sh).
+        - name: ca
+          secret: {secretName: airgap-ca}
+        - name: tls
+          secret: {secretName: demo-app-tls}
       containers:
         - name: demo-app
-          image: 127.0.0.1:5000/demo-app:v2@sha256:a8fd427c94944c368186bfd55f917335f76feeebfd4112a52ca87367b099b311
+          image: 127.0.0.1:5000/demo-app:v2@sha256:d5c02a3c5fc86e58d4221354e81150c74faa9ede03e02f7221698e4b3a27cf67
           ports: [{containerPort: 8000}]
           env:
             - name: VAULT_ADDR
-              value: http://vault.vault.svc.cluster.local:8200
+              value: https://vault.vault.svc.cluster.local:8200
+            - name: VAULT_CACERT
+              value: /etc/airgap/ca.crt
+            - name: TLS_CERT_FILE
+              value: /etc/demo-tls/tls.crt
+            - name: TLS_KEY_FILE
+              value: /etc/demo-tls/tls.key
           readinessProbe:
-            httpGet: {path: /healthz, port: 8000}
+            httpGet: {path: /healthz, port: 8000, scheme: HTTPS}
             initialDelaySeconds: 3
             periodSeconds: 5
+          volumeMounts:
+            - {name: ca, mountPath: /etc/airgap, readOnly: true}
+            - {name: tls, mountPath: /etc/demo-tls, readOnly: true}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {cpu: 250m, memory: 192Mi}
