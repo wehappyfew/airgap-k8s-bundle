@@ -10,11 +10,23 @@ data:
     global: {scrape_interval: 15s}
     scrape_configs:
       - job_name: demo-app
+        scheme: https
+        tls_config:
+          ca_file: /etc/prometheus/tls/ca.crt
+          server_name: demo-app.demo.svc.cluster.local
         static_configs:
           - targets: ["demo-app.demo.svc.cluster.local:8000"]
       - job_name: prometheus
+        scheme: https
+        tls_config:
+          ca_file: /etc/prometheus/tls/ca.crt
+          server_name: prometheus.monitoring.svc.cluster.local
         static_configs:
           - targets: ["localhost:9090"]
+  web.yml: |
+    tls_server_config:
+      cert_file: /etc/prometheus/tls/tls.crt
+      key_file: /etc/prometheus/tls/tls.key
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -41,9 +53,10 @@ spec:
             - --storage.tsdb.path=/prometheus
             - --storage.tsdb.retention.time=2d
             - --storage.tsdb.retention.size=512MB
+            - --web.config.file=/etc/prometheus/web.yml
           ports: [{containerPort: 9090}]
           readinessProbe:
-            httpGet: {path: /-/ready, port: 9090}
+            httpGet: {path: /-/ready, port: 9090, scheme: HTTPS}
             initialDelaySeconds: 5
             periodSeconds: 5
           resources:
@@ -52,11 +65,15 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /etc/prometheus, readOnly: true}
             - {name: data, mountPath: /prometheus}
+            - {name: tls, mountPath: /etc/prometheus/tls, readOnly: true}
       volumes:
         - name: config
           configMap: {name: prometheus-config}
         - name: data
           persistentVolumeClaim: {claimName: prometheus-data}
+        # Created by install.sh from the site CA (scripts/gen-certs.sh).
+        - name: tls
+          secret: {secretName: prometheus-tls}
 ---
 apiVersion: v1
 kind: Service
@@ -75,7 +92,7 @@ data:
       - name: Prometheus
         type: prometheus
         access: proxy
-        url: http://prometheus.monitoring.svc.cluster.local:9090
+        url: https://prometheus.monitoring.svc.cluster.local:9090
         isDefault: true
   dashboard-provider.yml: |
     apiVersion: 1
@@ -111,12 +128,19 @@ spec:
           ports: [{containerPort: 3000}]
           env:
             - {name: GF_SECURITY_ADMIN_USER, value: admin}
-            # Demo default only — change on customer hand-over (runbook).
-            - {name: GF_SECURITY_ADMIN_PASSWORD, value: airgap-demo}
+            # Generated at install, stored root-only on the node and in
+            # this secret (see runbook); never a shipped default.
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: grafana-admin, key: password}}
+            - {name: GF_SERVER_PROTOCOL, value: https}
+            - {name: GF_SERVER_CERT_FILE, value: /etc/grafana/tls/tls.crt}
+            - {name: GF_SERVER_CERT_KEY, value: /etc/grafana/tls/tls.key}
+            # Go x509 trust store: pin the site CA for the Prometheus datasource.
+            - {name: SSL_CERT_FILE, value: /etc/grafana/tls/ca.crt}
             - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
             - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
           readinessProbe:
-            httpGet: {path: /api/health, port: 3000}
+            httpGet: {path: /api/health, port: 3000, scheme: HTTPS}
             initialDelaySeconds: 5
             periodSeconds: 5
           resources:
@@ -126,9 +150,13 @@ spec:
             - {name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource.yml, subPath: datasource.yml, readOnly: true}
             - {name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboard-provider.yml, subPath: dashboard-provider.yml, readOnly: true}
             - {name: provisioning, mountPath: /var/lib/grafana/dashboards/demo-dashboard.json, subPath: demo-dashboard.json, readOnly: true}
+            - {name: tls, mountPath: /etc/grafana/tls, readOnly: true}
       volumes:
         - name: provisioning
           configMap: {name: grafana-provisioning}
+        # Created by install.sh from the site CA (scripts/gen-certs.sh).
+        - name: tls
+          secret: {secretName: grafana-tls}
 ---
 apiVersion: v1
 kind: Service
