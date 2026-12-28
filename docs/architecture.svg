@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="520" viewBox="0 0 920 520" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+  <rect width="920" height="520" fill="#0d1117"/>
+  <text x="460" y="34" fill="#e6edf3" font-size="19" font-weight="bold" text-anchor="middle">airgap-k8s-bundle — single-node air-gapped platform (Jetson Orin Nano, arm64)</text>
+
+  <!-- bundle -->
+  <rect x="30" y="70" width="230" height="96" rx="10" fill="#161b22" stroke="#f0883e" stroke-width="2"/>
+  <text x="145" y="98" fill="#f0883e" font-size="15" font-weight="bold" text-anchor="middle">bundle.tar.zst</text>
+  <text x="145" y="120" fill="#c9d1d9" font-size="12" text-anchor="middle">signed (cosign) + sha256</text>
+  <text x="145" y="138" fill="#c9d1d9" font-size="12" text-anchor="middle">artifacts/ · image tarballs</text>
+  <text x="145" y="156" fill="#8b949e" font-size="11" text-anchor="middle">USB / scp — no internet</text>
+
+  <!-- install -->
+  <rect x="330" y="70" width="220" height="96" rx="10" fill="#161b22" stroke="#58a6ff" stroke-width="2"/>
+  <text x="440" y="98" fill="#58a6ff" font-size="15" font-weight="bold" text-anchor="middle">scripts/install.sh</text>
+  <text x="440" y="120" fill="#c9d1d9" font-size="12" text-anchor="middle">INSTALL_K3S_SKIP_DOWNLOAD</text>
+  <text x="440" y="138" fill="#c9d1d9" font-size="12" text-anchor="middle">offline, idempotent</text>
+  <text x="440" y="156" fill="#8b949e" font-size="11" text-anchor="middle">verify.sh → 13/13 PASS</text>
+
+  <!-- registry -->
+  <rect x="620" y="70" width="270" height="96" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="2"/>
+  <text x="755" y="98" fill="#3fb950" font-size="15" font-weight="bold" text-anchor="middle">local registry (registry:2)</text>
+  <text x="755" y="120" fill="#c9d1d9" font-size="12" text-anchor="middle">127.0.0.1:5000 · digest-pinned</text>
+  <text x="755" y="138" fill="#c9d1d9" font-size="12" text-anchor="middle">cosign signatures + Syft SBOM</text>
+  <text x="755" y="156" fill="#8b949e" font-size="11" text-anchor="middle">containerd mirror</text>
+
+  <path d="M260 118 H322" stroke="#8b949e" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M550 118 H612" stroke="#8b949e" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- k3s box -->
+  <rect x="30" y="205" width="860" height="270" rx="12" fill="none" stroke="#30363d" stroke-width="2"/>
+  <text x="50" y="232" fill="#e6edf3" font-size="15" font-weight="bold">k3s v1.37.4+k3s1 — single node, ~3.1Gi RAM used of 7.4Gi</text>
+
+  <g font-size="12.5">
+    <rect x="50" y="255" width="190" height="86" rx="9" fill="#161b22" stroke="#58a6ff"/>
+    <text x="145" y="282" fill="#58a6ff" font-weight="bold" text-anchor="middle">ArgoCD v3.6.7 slim</text>
+    <text x="145" y="303" fill="#c9d1d9" text-anchor="middle">reconciles from local</text>
+    <text x="145" y="321" fill="#c9d1d9" text-anchor="middle">bare git (systemd daemon)</text>
+
+    <rect x="265" y="255" width="190" height="86" rx="9" fill="#161b22" stroke="#bc8cff"/>
+    <text x="360" y="282" fill="#bc8cff" font-weight="bold" text-anchor="middle">Vault 1.19</text>
+    <text x="360" y="303" fill="#c9d1d9" text-anchor="middle">raft + Shamir unseal</text>
+    <text x="360" y="321" fill="#c9d1d9" text-anchor="middle">k8s auth → app secret</text>
+
+    <rect x="480" y="255" width="190" height="86" rx="9" fill="#161b22" stroke="#f0883e"/>
+    <text x="575" y="282" fill="#f0883e" font-weight="bold" text-anchor="middle">Kyverno admission</text>
+    <text x="575" y="303" fill="#c9d1d9" text-anchor="middle">require-signed-images</text>
+    <text x="575" y="321" fill="#ff7b72" text-anchor="middle">unsigned pod → DENIED</text>
+
+    <rect x="695" y="255" width="175" height="86" rx="9" fill="#161b22" stroke="#3fb950"/>
+    <text x="782" y="282" fill="#3fb950" font-weight="bold" text-anchor="middle">demo FastAPI app</text>
+    <text x="782" y="303" fill="#c9d1d9" text-anchor="middle">signed image, /healthz</text>
+    <text x="782" y="321" fill="#c9d1d9" text-anchor="middle">/metrics · /secret-status</text>
+
+    <rect x="265" y="370" width="405" height="80" rx="9" fill="#161b22" stroke="#d29922"/>
+    <text x="467" y="397" fill="#d29922" font-weight="bold" text-anchor="middle">Prometheus + Grafana (slim)</text>
+    <text x="467" y="418" fill="#c9d1d9" text-anchor="middle">demo-app target UP · dashboard provisioned · short retention</text>
+    <text x="467" y="436" fill="#8b949e" text-anchor="middle">observability stays on site</text>
+  </g>
+
+  <path d="M755 166 V196 H782 V247" fill="none" stroke="#8b949e" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M440 166 V196 H145 V247" fill="none" stroke="#8b949e" stroke-width="2" marker-end="url(#a)"/>
+
+  <text x="460" y="505" fill="#8b949e" font-size="12" text-anchor="middle">Single-node by design — HA variant documented in docs/architecture.md, not shipped.</text>
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0 0 L7 3 L0 6 Z" fill="#8b949e"/>
+    </marker>
+  </defs>
+</svg>
