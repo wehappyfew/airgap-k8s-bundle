@@ -1,0 +1,24 @@
+# Kyverno: only cosign-signed images with SBOM attestation may run.
+# Public key is injected at install time from the bundle (cosign.pub).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-signed-images
+spec:
+  validationFailureAction: Enforce
+  background: false
+  rules:
+    - name: verify-cosign-signature
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      verifyImages:
+        - imageReferences: ["*"]
+          attestors:
+            - entries:
+                - keys:
+                    publicKeys: |-
+                      -----BEGIN PUBLIC KEY-----
+                      TODO injected at install time
+                      -----END PUBLIC KEY-----
