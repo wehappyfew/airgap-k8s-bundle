@@ -83,19 +83,19 @@ else
   log "k3s already running"
 fi
 sudo ln -sf /usr/local/bin/k3s /usr/local/bin/kubectl
-for i in $(seq 1 90); do
-  kubectl get nodes --no-headers 2>/dev/null | grep -q . && break; sleep 2
+for _ in $(seq 1 90); do
+  grep -q . <<<"$(kubectl get nodes --no-headers 2>/dev/null)" && break; sleep 2
 done
 kubectl wait --for=condition=Ready node --all --timeout=180s
 
 # Local registry as a docker container on loopback:5000.
-if ! docker ps --format '{{.Names}}' | grep -qx airgap-registry; then
+if ! grep -qx airgap-registry <<<"$(docker ps --format '{{.Names}}')"; then
   docker rm -f airgap-registry >/dev/null 2>&1 || true
   docker run -d --name airgap-registry --restart unless-stopped \
     -p 127.0.0.1:5000:5000 -v airgap-registry-data:/var/lib/registry \
     --memory=256m "$REGISTRY_IMAGE" >/dev/null
 fi
-for i in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 1; done
+for _ in $(seq 1 30); do curl -sf http://127.0.0.1:5000/v2/ >/dev/null && break; sleep 1; done
 log "registry up: $(curl -s http://127.0.0.1:5000/v2/_catalog)"
 
 # Demo app image -> local registry.
@@ -124,7 +124,7 @@ kubectl -n argocd rollout status statefulset/argocd-application-controller --tim
 
 # Local git repo (bare) served over git:// — ArgoCD never leaves the site.
 if [ ! -d "$GITOPS_BARE" ]; then
-  tmp="$(mktemp -d)"; cp -r "$ROOT/gitops/." "$tmp/"
+  tmp="$(mktemp -d)"; cp -R "$ROOT/gitops/." "$tmp/"
   git -C "$tmp" init -q -b main
   git -C "$tmp" -c user.email=airgap@local -c user.name=airgap add -A
   git -C "$tmp" -c user.email=airgap@local -c user.name=airgap commit -qm "demo-app manifests"
@@ -132,7 +132,7 @@ if [ ! -d "$GITOPS_BARE" ]; then
   touch "$GITOPS_BARE/git-daemon-export-ok"
 else
   tmp="$(mktemp -d)"; git clone -q "$GITOPS_BARE" "$tmp/repo"
-  cp -r "$ROOT/gitops/." "$tmp/repo/"
+  cp -R "$ROOT/gitops/." "$tmp/repo/"
   git -C "$tmp/repo" add -A
   git -C "$tmp/repo" -c user.email=airgap@local -c user.name=airgap \
     commit -qm "sync demo-app manifests" >/dev/null 2>&1 || true
@@ -209,7 +209,7 @@ log "demo-app signed + SBOM attested: $DEMO_DIGEST"
 sed -i "s|image: 127.0.0.1:5000/demo-app:v2.*|image: 127.0.0.1:5000/demo-app:v2@${DEMO_DIGEST##*@}|" \
   "$ROOT/gitops/demo-app.yaml"
 tmp="$(mktemp -d)"; git clone -q "$GITOPS_BARE" "$tmp/repo"
-cp -r "$ROOT/gitops/." "$tmp/repo/"; git -C "$tmp/repo" add -A
+cp -R "$ROOT/gitops/." "$tmp/repo/"; git -C "$tmp/repo" add -A
 git -C "$tmp/repo" -c user.email=airgap@local -c user.name=airgap \
   commit -qm "demo-app digest-pinned" >/dev/null 2>&1 || true
 git -C "$tmp/repo" push -q origin main; rm -rf "$tmp"
@@ -232,7 +232,7 @@ kubectl apply -f "$ROOT/policies/require-signed-images.yaml" >/dev/null
 log "Kyverno require-signed-images policy Enforce (local registry images)"
 
 log "waiting for ArgoCD sync..."
-for i in $(seq 1 90); do
+for _ in $(seq 1 90); do
   s="$(kubectl -n argocd get application demo-app \
     -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"
   [ "$s" = "Synced/Healthy" ] && break; sleep 4
