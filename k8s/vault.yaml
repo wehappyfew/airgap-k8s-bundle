@@ -20,7 +20,7 @@ data:
   config.hcl: |
     ui = false
     disable_mlock = true
-    api_addr = "http://vault.vault.svc.cluster.local:8200"
+    api_addr = "https://vault.vault.svc.cluster.local:8200"
     cluster_addr = "https://vault.vault.svc.cluster.local:8201"
     storage "raft" {
       path = "/vault/data"
@@ -29,7 +29,9 @@ data:
     listener "tcp" {
       address = "0.0.0.0:8200"
       cluster_address = "0.0.0.0:8201"
-      tls_disable = 1
+      tls_cert_file = "/vault/tls/tls.crt"
+      tls_key_file = "/vault/tls/tls.key"
+      tls_min_version = "tls12"
     }
 ---
 apiVersion: v1
@@ -56,7 +58,9 @@ spec:
           command: ["vault"]
           args: ["server", "-config=/vault/config/config.hcl"]
           ports: [{containerPort: 8200}, {containerPort: 8201}]
-          env: [{name: VAULT_ADDR, value: "http://127.0.0.1:8200"}]
+          env:
+            - {name: VAULT_ADDR, value: "https://127.0.0.1:8200"}
+            - {name: VAULT_CACERT, value: "/vault/tls/ca.crt"}
           readinessProbe:
             tcpSocket: {port: 8200}
             initialDelaySeconds: 5
@@ -67,15 +71,19 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /vault/config, readOnly: true}
             - {name: data, mountPath: /vault/data}
+            - {name: tls, mountPath: /vault/tls, readOnly: true}
       volumes:
         - name: config
           configMap: {name: vault-config}
         - name: data
           persistentVolumeClaim: {claimName: vault-data}
+        # Created by install.sh from the site CA (scripts/gen-certs.sh).
+        - name: tls
+          secret: {secretName: vault-tls}
 ---
 apiVersion: v1
 kind: Service
 metadata: {name: vault, namespace: vault}
 spec:
   selector: {app: vault}
-  ports: [{name: http, port: 8200, targetPort: 8200}]
+  ports: [{name: https, port: 8200, targetPort: 8200}]
