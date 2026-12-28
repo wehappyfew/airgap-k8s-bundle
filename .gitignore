@@ -2,3 +2,5 @@ artifacts/
 dist/
 *.sbom.spdx.json
 cosign.key
+certs/
+policies/ca.crt
