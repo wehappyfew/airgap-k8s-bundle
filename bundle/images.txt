@@ -1,9 +1,7 @@
-# Pinned by digest before v1. arm64 manifests verified per image.
-# Format: name@sha256:...
-rancher/k3s
-ghcr.io/project-zot/zot-linux-arm64
-quay.io/argoproj/argocd
-hashicorp/vault
-prom/prometheus
-grafana/grafana
-ghcr.io/kyverno/kyverno
+# v1 images (arm64 verified on Jetson Orin Nano, 2026-12-28).
+# Digest pinning for all images lands with the v2 bundle build.
+registry:2
+quay.io/argoproj/argocd:v3.6.7
+127.0.0.1:5000/demo-app:v1
+# v2 planned: hashicorp/vault, prom/prometheus, grafana/grafana,
+# ghcr.io/kyverno/kyverno, ghcr.io/project-zot/zot-linux-arm64
