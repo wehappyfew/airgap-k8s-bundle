@@ -50,8 +50,10 @@ of the demo image; Kyverno admission controller (only) with
   images the cluster will accept; treat it like a release-signing key.
 - Demo app reads `secret/demo` via Kubernetes auth (SA `demo-app`, policy
   `demo-read`, read-only). `/secret-status` reports presence, never the value.
-- Grafana ships with demo admin password `airgap-demo` — change it at
-  hand-over (`GF_SECURITY_ADMIN_PASSWORD` in `k8s/monitoring.yaml`).
+- Grafana admin password is generated at install and stored ONLY in
+  `/root/.airgap-grafana-admin-password` (mode 600) on the node and the
+  `grafana-admin` secret. Hand it to the customer over a secure channel
+  and rotate it at hand-over; there is no shipped default.
 
 ### Admission proof (2026-12-28)
 
@@ -67,3 +69,27 @@ Note: signatures are verified offline against the bundle public key with
 `scripts/build-bundle.sh` exports all runtime images to `artifacts/images/`,
 packages repo+artifacts into `dist/bundle.tar.zst`, writes `bundle.sha256`
 and a cosign blob signature, and verifies both before finishing.
+
+### In-cluster TLS (site-local CA)
+
+All listeners are HTTPS with certs from a CA generated on the node by
+`scripts/gen-certs.sh`: Vault, local registry, ArgoCD server, Grafana,
+Prometheus, demo app. Clients pin the CA (`policies/ca.crt`, shipped in
+the signed bundle): containerd/docker for the registry, Kyverno + cosign
+for signature fetches, demo app for Vault, Prometheus scrape config,
+Grafana datasource.
+
+- Custody: CA key + leaf keys in `/root/.airgap-ca/` (700/600), never in
+  git or the bundle. Whoever holds `ca.key` can mint certs every client
+  trusts — treat like the cosign key; at hand-over either transfer it to
+  the customer's custodian or rotate the CA (below) under their control.
+- Leaf rotation (expiry is 2 years; verify.sh warns under 30 days):
+  delete `/root/.airgap-ca/<name>.crt` + `.key`, re-run `install.sh`.
+  Secrets re-apply and affected pods roll; Vault seals on restart —
+  `vault-bootstrap.sh` unseals.
+- CA rotation: remove `/root/.airgap-ca/` entirely, re-run `install.sh`
+  (new CA, all leafs re-issued, k3s restarts for registry trust), then
+  redistribute the new `policies/ca.crt` to external clients.
+- Remaining plaintext, by design: read-only `git://` GitOps transport
+  (manifests only, no secrets; integrity via signed bundle + digest
+  pinning + admission) and ArgoCD internal redis/repo-server gRPC.
