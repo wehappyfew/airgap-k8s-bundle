@@ -4,12 +4,16 @@ An air-gapped Kubernetes deployment bundle: offline GitOps, signed images with
 SBOMs, Vault, and observability — installable in a customer environment with
 **zero internet**. Reference hardware: NVIDIA Jetson Orin Nano (arm64).
 
-> Status: **v1 verified on Jetson Orin Nano (2026-12-28)** — k3s v1.37.4+k3s1
+> Status: **v2 verified on Jetson Orin Nano (2026-12-28)** — k3s v1.37.4+k3s1
 > installed offline from pre-staged artifacts (`INSTALL_K3S_SKIP_DOWNLOAD=true`),
 > local registry, ArgoCD v3.6.7 (slim) reconciling a demo FastAPI app from a
-> local git repo; `scripts/verify.sh` passes (node Ready, pods Running,
-> app Synced/Healthy, /healthz ok). v2 next: Vault, Prometheus/Grafana,
-> cosign/Syft/Kyverno admission, signed bundle build.
+> local git repo (git daemon under systemd), Vault 1.19 (raft, Shamir unseal)
+> serving the demo app's secret via Kubernetes auth, Prometheus/Grafana slim
+> scraping the demo app, and Kyverno admission enforcing cosign signatures on
+> locally-delivered images (signed demo pod runs; unsigned pod is denied).
+> Demo image carries a Syft SBOM attestation; `scripts/build-bundle.sh`
+> produces a signed, checksummed `bundle.tar.zst`. `scripts/verify.sh`
+> passes all checks. RAM on the 8GB node: ~3.4Gi used with the full stack.
 
 ## Why
 
@@ -42,22 +46,28 @@ Single-node edge/customer-site profile by design. HA variant (3-node k3s,
 3-replica Vault raft) is documented in `docs/architecture.md`, not shipped
 in v1.
 
-## Quickstart (v1, verified)
+## Quickstart (v2, verified)
 
 ```bash
 ./scripts/install.sh   # stages pinned artifacts if missing (online once),
                        # then installs k3s offline from them; idempotent
 ./scripts/verify.sh    # node Ready, pods Running, ArgoCD Synced/Healthy,
-                       # demo-app /healthz answers
+                       # Vault unsealed + secret readable, Prometheus target UP,
+                       # Grafana ok, unsigned image denied, signature verifies
+./scripts/build-bundle.sh  # dist/bundle.tar.zst + sha256 + cosign signature
 ```
 
-On a customer site the `artifacts/` directory ships inside the bundle, so the
-staging phase finds everything cached and never touches the network. Signed
-bundle packaging (`bundle.tar.zst` + checksums + cosign) is v2.
+On a customer site the `artifacts/` directory (including image tarballs)
+ships inside the signed bundle, so the staging phase finds everything cached
+and never touches the network. Verify before installing:
+`sha256sum -c bundle.sha256` and `cosign verify-blob --key cosign.pub
+--signature bundle.tar.zst.sig bundle.tar.zst`.
 
 ## Layout
 
-- `bundle/` — image list (pinned digests) and bundle build scripts
+- `bundle/` — digest-pinned image list (`images.txt`), demo SBOM
+- `k8s/` — Vault and monitoring manifests
+- `policies/` — Kyverno admission policy + cosign public key
 - `docs/` — architecture decisions, install runbook, threat model
 - `policies/` — Kyverno admission policies
 - `scripts/` — `install.sh`, `verify.sh` (idempotent)
