@@ -1,5 +1,8 @@
 # airgap-k8s-bundle
 
+[![CI](https://github.com/wehappyfew/airgap-k8s-bundle/actions/workflows/ci.yml/badge.svg)](https://github.com/wehappyfew/airgap-k8s-bundle/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 An air-gapped Kubernetes deployment bundle: offline GitOps, signed images with
 SBOMs, Vault, and observability — installable in a customer environment with
 **zero internet**. Reference hardware: NVIDIA Jetson Orin Nano (arm64).
@@ -13,7 +16,7 @@ SBOMs, Vault, and observability — installable in a customer environment with
 > locally-delivered images (signed demo pod runs; unsigned pod is denied).
 > Demo image carries a Syft SBOM attestation; `scripts/build-bundle.sh`
 > produces a signed, checksummed `bundle.tar.zst`. `scripts/verify.sh`
-> passes all checks. RAM on the 8GB node: ~3.4Gi used with the full stack.
+> passes all checks. RAM on the 8GB node: ~3.1Gi used / 3.9Gi available with the full stack.
 
 ## Why
 
@@ -30,17 +33,16 @@ vendor internet access on site. This repo is a reproducible answer to
 - **Secrets on site** — Vault (raft, Shamir unseal), no cloud KMS dependency.
 - **Observability on site** — Prometheus/Grafana sized for edge hardware.
 
+## Demo
+
+Real captured output from the Jetson (2026-12-28): `verify.sh` 13/13 PASS,
+then Kyverno denying an unsigned image at admission.
+
+![verify.sh 13/13 and unsigned-pod denial](docs/demo.svg)
+
 ## Architecture
 
-```
-bundle.tar.zst (signed, checksummed)
-  └─ install.sh ──► k3s (offline) ──► local registry (registry:2)
-                         │                  ▲ images pushed from bundle
-                         ├─► ArgoCD ◄── local git repo (in bundle)
-                         ├─► Vault (raft) ──► demo app secrets
-                         ├─► Prometheus/Grafana
-                         └─► Kyverno (require cosign signature + SBOM)
-```
+![Architecture](docs/architecture.svg)
 
 Single-node edge/customer-site profile by design. HA variant (3-node k3s,
 3-replica Vault raft) is documented in `docs/architecture.md`, not shipped
@@ -65,13 +67,44 @@ and never touches the network. Verify before installing:
 
 ## Layout
 
-- `bundle/` — digest-pinned image list (`images.txt`), demo SBOM
+- `bundle/` — digest-pinned image list (`images.txt`)
+- `demo-app/` — demo FastAPI workload (signed image, SBOM attested)
+- `gitops/` — ArgoCD Application for the demo app
 - `k8s/` — Vault and monitoring manifests
 - `policies/` — Kyverno admission policy + cosign public key
-- `docs/` — architecture decisions, install runbook, threat model
-- `policies/` — Kyverno admission policies
-- `scripts/` — `install.sh`, `verify.sh` (idempotent)
-- `.github/workflows/` — CI: build arm64 demo image, sign, SBOM, release bundle
+- `docs/` — architecture decisions + diagram, install runbook, threat model,
+  clean-install test design, release notes
+- `scripts/` — `install.sh`, `verify.sh`, `build-bundle.sh`,
+  `vault-bootstrap.sh` (idempotent)
+- `.github/workflows/` — CI: shellcheck, YAML validation, digest-pin check
+
+## Status & limitations
+
+Verified on one Jetson Orin Nano (2026-12-28): offline k3s install from
+pre-staged artifacts, local registry, ArgoCD from local git, Vault secret
+delivery, Prometheus/Grafana, cosign+SBOM+Kyverno admission (unsigned
+denied), signed bundle build, `verify.sh` 13/13.
+
+Not yet proven / known limits:
+
+- **No clean-node install test yet** — the bundle has not been installed
+  from scratch on a fresh OS using only `bundle.tar.zst`. Test design:
+  `docs/clean-install-test.md`.
+- **No airplane-mode test** — networking was never disabled during
+  verification (remote access depended on it); offline is proven via
+  pre-staged artifacts + skip-download flags, not by pulling the cable.
+- **No reboot test** — Vault unseal after reboot follows the runbook
+  procedure but has not been exercised end to end.
+- **Single node** — no HA; the node is a single point of failure. HA
+  variant is documented, not shipped.
+- **Plain HTTP inside the cluster** — Vault/ArgoCD/Grafana listeners are
+  not TLS-terminated; Grafana admin password is a documented demo default
+  to change at hand-over.
+- **Admission policy scope** — Kyverno enforces signatures on
+  local-registry images (`127.0.0.1:5000/*`); upstream system images are
+  digest-pinned but not signature-verified at admission.
+- No backup/restore, upgrade-path, or key-rotation procedure shipped yet
+  (see `docs/threat-model.md`).
 
 ## What this is not
 
@@ -80,4 +113,4 @@ fieldable delivery mechanism with an honest threat model (`docs/threat-model.md`
 
 ## License
 
-Apache-2.0
+Apache-2.0 — see [LICENSE](LICENSE).
