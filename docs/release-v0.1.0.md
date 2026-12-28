@@ -38,7 +38,8 @@ cosign verify-blob --key cosign.pub --signature bundle.tar.zst.sig bundle.tar.zs
 
 Single node (no HA); clean-node from-bundle install, airplane-mode, and
 reboot+unseal tests not yet performed (see `docs/clean-install-test.md`);
-plain HTTP inside the cluster; Kyverno policy scoped to local-registry
+read-only git:// GitOps transport plaintext (all other listeners HTTPS
+from a site-local CA); Kyverno policy scoped to local-registry
 images; no backup/restore, upgrade, or key-rotation procedure yet.
 Full list in the README "Status & limitations" section and
 `docs/threat-model.md`.
