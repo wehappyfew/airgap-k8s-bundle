@@ -1,5 +1,8 @@
-# Kyverno: only cosign-signed images with SBOM attestation may run.
-# Public key is injected at install time from the bundle (cosign.pub).
+# Kyverno: images delivered through the local (air-gapped) registry must carry
+# a cosign signature from the bundle signing key. Upstream system images
+# (k3s/ArgoCD/Vault/...) are pinned by digest in bundle/images.txt instead;
+# scoping to the local registry is what makes admission enforceable offline
+# (signature is fetched from the same local registry, no transparency log).
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -14,11 +17,17 @@ spec:
           - resources:
               kinds: [Pod]
       verifyImages:
-        - imageReferences: ["*"]
+        - imageReferences: ["127.0.0.1:5000/*"]
+          mutateDigest: true
+          verifyDigest: true
+          required: true
           attestors:
             - entries:
                 - keys:
+                    rekor:
+                      ignoreTlog: true
                     publicKeys: |-
                       -----BEGIN PUBLIC KEY-----
-                      TODO injected at install time
+                      MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZS+LAAHnL0uHHJWG/PlWOluReRps
+                      n7hVbfgdVLDMtJxJPHqzgWm0phIE+IrWU7/MoXna2wO/u99pgNf+Nj6sIA==
                       -----END PUBLIC KEY-----
