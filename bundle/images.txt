@@ -1,7 +1,11 @@
-# v1 images (arm64 verified on Jetson Orin Nano, 2026-12-28).
-# Digest pinning for all images lands with the v2 bundle build.
-registry:2
-quay.io/argoproj/argocd:v3.6.7
-127.0.0.1:5000/demo-app:v1
-# v2 planned: hashicorp/vault, prom/prometheus, grafana/grafana,
-# ghcr.io/kyverno/kyverno, ghcr.io/project-zot/zot-linux-arm64
+# All images digest-pinned, arm64 verified on Jetson Orin Nano (2026-12-28).
+# k3s system images ship inside k3s-airgap-images-arm64.tar.zst.
+registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+quay.io/argoproj/argocd@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910
+public.ecr.aws/docker/library/redis@sha256:ef216d85ec44f4fdf7c0e6df2d1757a4734ed32fbb278cabd3181b5a27353b79
+hashicorp/vault@sha256:bbb7f98dc67d9ebdda1256de288df1cb9a5450990e48338043690bee3b332c90
+prom/prometheus@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62
+grafana/grafana@sha256:8b37a2f028f164ce7b9889e1765b9d6ee23fec80f871d156fbf436d6198d32b7
+reg.kyverno.io/kyverno/kyverno@sha256:723b96a14eb2ec05b40731cdfbd2d108e9cf4013bce0ab147b42296af4f4c989
+reg.kyverno.io/kyverno/kyvernopre@sha256:5a4035b966906f4fa6aa93768f98dad3547703380511ba2e9b2cd2af8fb23059
+127.0.0.1:5000/demo-app@sha256:a8fd427c94944c368186bfd55f917335f76feeebfd4112a52ca87367b099b311
