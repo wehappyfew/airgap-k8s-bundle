@@ -15,8 +15,11 @@ SBOMs, Vault, and observability — installable in a customer environment with
 > scraping the demo app, and Kyverno admission enforcing cosign signatures on
 > locally-delivered images (signed demo pod runs; unsigned pod is denied).
 > Demo image carries a Syft SBOM attestation; `scripts/build-bundle.sh`
-> produces a signed, checksummed `bundle.tar.zst`. `scripts/verify.sh`
-> passes all checks. RAM on the 8GB node: ~3.1Gi used / 3.9Gi available with the full stack.
+> produces a signed, checksummed `bundle.tar.zst`. All in-cluster listeners
+> (Vault, registry, ArgoCD, Grafana, Prometheus, demo app) serve HTTPS from
+> a site-local CA generated at install; Grafana admin password is generated,
+> not a shipped default. `scripts/verify.sh` passes 16/16 checks.
+> RAM on the 8GB node: ~3.0Gi used / 4.1Gi available with the full stack.
 
 ## Why
 
@@ -31,14 +34,16 @@ vendor internet access on site. This repo is a reproducible answer to
 - **Supply-chain enforcement** — every image carries an SBOM (Syft) and a
   cosign signature; Kyverno admission rejects unsigned workloads.
 - **Secrets on site** — Vault (raft, Shamir unseal), no cloud KMS dependency.
+- **TLS everywhere in-cluster** — site-local CA, pre-generated certs, clients
+  pin the CA; no plaintext listeners, no ACME/cert-manager to reach.
 - **Observability on site** — Prometheus/Grafana sized for edge hardware.
 
 ## Demo
 
-Real captured output from the Jetson (2026-12-28): `verify.sh` 13/13 PASS,
+Real captured output from the Jetson (2026-12-28): `verify.sh` PASS,
 then Kyverno denying an unsigned image at admission.
 
-![verify.sh 13/13 and unsigned-pod denial](docs/demo.svg)
+![verify.sh 16/16 and unsigned-pod denial](docs/demo.svg)
 
 ## Architecture
 
@@ -75,7 +80,7 @@ and never touches the network. Verify before installing:
 - `docs/` — architecture decisions + diagram, install runbook, threat model,
   clean-install test design, release notes
 - `scripts/` — `install.sh`, `verify.sh`, `build-bundle.sh`,
-  `vault-bootstrap.sh` (idempotent)
+  `vault-bootstrap.sh`, `gen-certs.sh` (idempotent)
 - `.github/workflows/` — CI: shellcheck, YAML validation, digest-pin check
 
 ## Status & limitations
@@ -83,7 +88,7 @@ and never touches the network. Verify before installing:
 Verified on one Jetson Orin Nano (2026-12-28): offline k3s install from
 pre-staged artifacts, local registry, ArgoCD from local git, Vault secret
 delivery, Prometheus/Grafana, cosign+SBOM+Kyverno admission (unsigned
-denied), signed bundle build, `verify.sh` 13/13.
+denied), signed bundle build, in-cluster TLS (site-local CA), `verify.sh` 16/16.
 
 Not yet proven / known limits:
 
@@ -97,9 +102,9 @@ Not yet proven / known limits:
   procedure but has not been exercised end to end.
 - **Single node** — no HA; the node is a single point of failure. HA
   variant is documented, not shipped.
-- **Plain HTTP inside the cluster** — Vault/ArgoCD/Grafana listeners are
-  not TLS-terminated; Grafana admin password is a documented demo default
-  to change at hand-over.
+- **Remaining plaintext paths** — read-only `git://` GitOps transport and
+  ArgoCD internal redis/repo-server gRPC (manifests/internal only, no
+  secrets); all user/secret-bearing listeners are HTTPS.
 - **Admission policy scope** — Kyverno enforces signatures on
   local-registry images (`127.0.0.1:5000/*`); upstream system images are
   digest-pinned but not signature-verified at admission.
