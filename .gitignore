@@ -1,8 +1,4 @@
-# Bundle artifacts and secrets never enter git
-*.tar.zst
-*.tar.gz
-bundle.sha256
+artifacts/
+dist/
+*.sbom.spdx.json
 cosign.key
-cosign.pub
-*.pem
-.env
