@@ -1,0 +1,8 @@
+# Bundle artifacts and secrets never enter git
+*.tar.zst
+*.tar.gz
+bundle.sha256
+cosign.key
+cosign.pub
+*.pem
+.env
